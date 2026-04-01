@@ -1,0 +1,203 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+
+<Layout title="Ronda de Pistas">
+	<div class="glass-card animate-in game-container">
+		<div id="passStep">
+			<div class="pass-circle animate-in glow-active">
+				<span class="emoji">📱</span>
+			</div>
+			<h2 class="title-glow">TURNO DE: <br/> <span id="targetPlayer" class="player-highlight">...</span></h2>
+			<button id="showClue" class="btn btn-primary">AUTORIZAR ACCESO</button>
+		</div>
+
+		<div id="clueStep" style="display: none;">
+			<div class="clue-card animate-in" id="clueCard">
+				<div id="isImpostor" style="display: none;">
+					<h3 class="impostor-status animate-flicker">IMPOSTOR</h3>
+				</div>
+				<div id="isPlayer" style="display: none;">
+					<p class="hud-label">EL PERSONAJE ES:</p>
+					<h2 id="clueText" class="clue-text">------</h2>
+				</div>
+			</div>
+			<button id="hideClue" class="btn btn-secondary">CONFIRMAR LECTURA</button>
+		</div>
+
+		<div id="discussStep" style="display: none;">
+			<div class="discuss-header animate-in">
+				<h2 class="title-glow">EMPIEZA <br/> <span id="startingPlayer" class="player-highlight">...</span></h2>
+			</div>
+			<button id="goToMenu" class="btn btn-primary glow-active" style="margin-top: 3rem;">FINALIZAR RONDA Y VOLVER AL MENÚ</button>
+		</div>
+	</div>
+
+	<script>
+		import { supabase, getCharacter } from '../lib/supabase';
+		import { $gamePlayers, resetPlayerIndex } from '../lib/store';
+
+		const passStep = document.getElementById('passStep');
+		const clueStep = document.getElementById('clueStep');
+		const discussStep = document.getElementById('discussStep');
+		
+		const targetPlayer = document.getElementById('targetPlayer');
+		const showClueBtn = document.getElementById('showClue');
+		const hideClueBtn = document.getElementById('hideClue');
+		const goToMenuBtn = document.getElementById('goToMenu');
+		
+		const isImpostor = document.getElementById('isImpostor');
+		const isPlayer = document.getElementById('isPlayer');
+		const clueText = document.getElementById('clueText');
+
+		const params = new URLSearchParams(window.location.search);
+		const characterId = params.get('characterId');
+		const players = $gamePlayers.get();
+
+		if (!characterId || !players || !players.length) {
+			window.location.href = '/';
+		}
+
+		let activeIndex = 0;
+		let characterName = '';
+
+		const init = async () => {
+			resetPlayerIndex();
+			// Fetch character directly using characterId from URL
+			if (characterId) {
+				const char = await getCharacter(characterId);
+				if (char) characterName = char.name;
+			}
+			updateUI();
+		};
+
+		const updateUI = () => {
+			if (activeIndex < players.length) {
+				passStep!.style.display = 'block';
+				clueStep!.style.display = 'none';
+				discussStep!.style.display = 'none';
+				targetPlayer!.textContent = players[activeIndex].nickname;
+			} else {
+				startDiscussion();
+			}
+		};
+
+		showClueBtn?.addEventListener('click', () => {
+			passStep!.style.display = 'none';
+			clueStep!.style.display = 'block';
+			
+			const player = players[activeIndex];
+			if (player.is_impostor) {
+				isImpostor!.style.display = 'block';
+				isPlayer!.style.display = 'none';
+			} else {
+				isImpostor!.style.display = 'none';
+				isPlayer!.style.display = 'block';
+				// Make the non-impostors see the name of the character
+				clueText!.textContent = characterName;
+			}
+		});
+
+		hideClueBtn?.addEventListener('click', () => {
+			activeIndex++;
+			updateUI();
+		});
+
+		const startDiscussion = () => {
+			passStep!.style.display = 'none';
+			clueStep!.style.display = 'none';
+			discussStep!.style.display = 'block';
+			
+			const nonImpostors = players.filter(p => !p.is_impostor);
+			const starter = nonImpostors[Math.floor(Math.random() * nonImpostors.length)];
+			const startingPlayerText = document.getElementById('startingPlayer');
+			if (startingPlayerText && starter) {
+				startingPlayerText.textContent = starter.nickname;
+			}
+		};
+
+		goToMenuBtn?.addEventListener('click', () => {
+			window.location.href = `/`;
+		});
+
+		init();
+	</script>
+</Layout>
+
+<style>
+	.game-container {
+		text-align: center;
+		padding: 3rem;
+		min-height: 400px;
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
+	}
+
+	.pass-circle {
+		width: 80px;
+		height: 80px;
+		background: rgba(0, 212, 255, 0.05);
+		border: 1px solid var(--primary);
+		border-radius: 50%;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		margin: 0 auto 2rem;
+		font-size: 2rem;
+	}
+
+    .player-highlight {
+        color: var(--primary);
+        text-shadow: 0 0 10px var(--primary-glow);
+    }
+
+	.clue-card {
+		background: rgba(0, 0, 0, 0.5);
+		padding: 3rem;
+		border-radius: var(--radius);
+		margin-bottom: 2rem;
+		border: 1px solid var(--primary);
+		min-height: 250px;
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
+		position: relative;
+        overflow: hidden;
+	}
+
+	.hud-label {
+		font-size: 0.7rem;
+		color: var(--primary);
+		font-weight: 800;
+		letter-spacing: 0.3em;
+		margin-bottom: 1.5rem;
+        font-family: var(--font-mono);
+	}
+
+    .impostor-status {
+        color: var(--accent);
+        font-size: 2rem;
+        margin-bottom: 1rem;
+        text-shadow: 0 0 15px var(--accent-glow);
+    }
+
+    .clue-text {
+        font-family: var(--font-mono);
+        color: #fff;
+        text-shadow: 0 0 10px var(--primary-glow);
+    }
+
+    .animate-flicker {
+        animation: flicker 1.5s infinite;
+    }
+
+    @keyframes flicker {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.5; }
+    }
+
+	.btn {
+		width: 100%;
+	}
+</style>

@@ -1,0 +1,299 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+
+<Layout title="Votación Local">
+	<div class="glass-card animate-in vote-container">
+		<div id="passStep">
+			<div class="pass-circle animate-in glow-active">
+				<span class="emoji">🗳️</span>
+			</div>
+			<h2 class="title-glow">TURNO DE DECISIÓN: <br/> <span id="targetPlayer" class="player-highlight">...</span></h2>
+			<p class="text-muted">// INGRESE VOTO CONFIDENCIAL</p>
+			<button id="showVote" class="btn btn-primary">ACCEDER A TERMINAL</button>
+		</div>
+
+		<div id="voteStep" style="display: none;">
+			<div class="vote-header">
+				<h1 class="title-glow">IDENTIFICACIÓN DE AMENAZA</h1>
+				<p class="hud-label">> SELECCIONE EL PERFIL SOSPECHOSO</p>
+			</div>
+			<div class="vote-grid" id="voteGrid">
+				<!-- Players to vote for -->
+			</div>
+		</div>
+
+		<div id="resultsStep" style="display: none;">
+			<div class="results-header">
+				<h2 class="title-glow">ANÁLISIS DE VOTOS</h2>
+				<p class="text-muted">// PROCESANDO RESULTADOS FINALES…</p>
+			</div>
+			
+			<div class="results-list" id="resultsList">
+				<!-- Vote counts -->
+			</div>
+
+			<div class="reveal-section animate-in">
+				<div class="impostor-reveal">
+					<p class="hud-label">OBJETIVO NEUTRALIZADO:</p>
+					<h2 id="impostorNameText" class="impostor-name animate-flicker">---</h2>
+				</div>
+				<div class="character-reveal">
+					<p class="hud-label">IDENTIDAD CIVIL:</p>
+					<h2 id="characterNameText" class="char-name">---</h2>
+				</div>
+				<button id="restartGame" class="btn btn-primary glow-active" style="margin-top: 3rem;">REINICIAR SISTEMA</button>
+			</div>
+		</div>
+	</div>
+
+	<script>
+		import { supabase } from '../lib/supabase';
+		import { $gamePlayers, $roundData, resetPlayerIndex } from '../lib/store';
+
+		const passStep = document.getElementById('passStep');
+		const voteStep = document.getElementById('voteStep');
+		const resultsStep = document.getElementById('resultsStep');
+		
+		const targetPlayer = document.getElementById('targetPlayer');
+		const showVoteBtn = document.getElementById('showVote');
+		const voteGrid = document.getElementById('voteGrid');
+		const resultsList = document.getElementById('resultsList');
+		
+		const impostorNameText = document.getElementById('impostorNameText');
+		const characterNameText = document.getElementById('characterNameText');
+		const restartBtn = document.getElementById('restartGame');
+
+		const players = $gamePlayers.get();
+		const params = new URLSearchParams(window.location.search);
+		const roundId = params.get('roundId');
+
+		if (!roundId || !players.length) {
+			window.location.href = '/';
+		}
+
+		let activeIndex = 0;
+		let votes: Record<string, number> = {};
+
+		const init = async () => {
+			resetPlayerIndex();
+			updateUI();
+		};
+
+		const updateUI = () => {
+			if (activeIndex < players.length) {
+				passStep!.style.display = 'block';
+				voteStep!.style.display = 'none';
+				resultsStep!.style.display = 'none';
+				targetPlayer!.textContent = players[activeIndex].nickname;
+			} else {
+				showFinalResults();
+			}
+		};
+
+		showVoteBtn?.addEventListener('click', () => {
+			passStep!.style.display = 'none';
+			voteStep!.style.display = 'block';
+			
+			// Render vote buttons (exclude self)
+			voteGrid!.innerHTML = players
+				.filter((_, i) => i !== activeIndex)
+				.map(p => `
+					<button class="vote-item" data-id="${p.nickname}">
+						<div class="avatar">${p.nickname[0].toUpperCase()}</div>
+						<span class="name">${p.nickname}</span>
+					</button>
+				`).join('');
+
+			// Add click events for voting
+			document.querySelectorAll('.vote-item').forEach(btn => {
+				btn.addEventListener('click', (e) => {
+					const votedName = (e.currentTarget as HTMLElement).dataset.id!;
+					votes[votedName] = (votes[votedName] || 0) + 1;
+					activeIndex++;
+					updateUI();
+				});
+			});
+		});
+
+		const showFinalResults = async () => {
+			passStep!.style.display = 'none';
+			voteStep!.style.display = 'none';
+			resultsStep!.style.display = 'block';
+
+			// Get round details for character reveal
+			const { data: roundData } = await supabase
+				.from('rounds')
+				.select(`*, characters(name)`)
+				.eq('id', roundId)
+				.single();
+
+			resultsList!.innerHTML = players.map(p => {
+				const count = votes[p.nickname] || 0;
+				const percent = (count / players.length) * 100;
+				return `
+					<div class="result-row">
+						<div class="p-info">
+							<span>${p.nickname}</span>
+							<span class="count">${count} votos</span>
+						</div>
+						<div class="progress-bar">
+							<div class="p-fill" style="width: ${percent}%"></div>
+						</div>
+					</div>
+				`;
+			}).join('');
+
+			const impostor = players.find(p => p.is_impostor);
+			impostorNameText!.textContent = impostor ? impostor.nickname : '???';
+			characterNameText!.textContent = roundData?.characters?.name || '---';
+		};
+
+		restartBtn?.addEventListener('click', () => {
+			// Redirect back to lobby to start a new round with same players
+			const roomId = players[0].room_id;
+			supabase.from('rooms').select('code').eq('id', roomId).single().then(({ data }) => {
+				if (data) window.location.href = `/lobby?code=${data.code}`;
+				else window.location.href = '/';
+			});
+		});
+
+		init();
+	</script>
+</Layout>
+
+<style>
+	.vote-container {
+		text-align: center;
+		padding: 3rem;
+		min-height: 400px;
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
+	}
+
+	.pass-circle {
+		width: 80px;
+		height: 80px;
+		background: rgba(0, 212, 255, 0.05);
+		border: 1px solid var(--primary);
+		border-radius: 50%;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		margin: 0 auto 2rem;
+		font-size: 2rem;
+	}
+
+    .player-highlight {
+        color: var(--primary);
+        text-shadow: 0 0 10px var(--primary-glow);
+    }
+
+	.vote-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+		gap: 1.5rem;
+		margin-top: 3rem;
+	}
+
+	.vote-item {
+		background: rgba(0, 0, 0, 0.3);
+		padding: 1.5rem;
+		border-radius: var(--radius);
+		border: 1px solid var(--glass-border);
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 1rem;
+		transition: var(--transition);
+        font-family: var(--font-mono);
+        text-transform: uppercase;
+        font-size: 0.8rem;
+	}
+
+	.vote-item:hover {
+		border-color: var(--primary);
+		transform: translateY(-5px);
+		background: rgba(0, 212, 255, 0.05);
+        box-shadow: 0 0 15px var(--primary-glow);
+	}
+
+	.vote-item .avatar {
+		width: 45px;
+		height: 45px;
+		background: transparent;
+        border: 1px solid var(--primary);
+        color: var(--primary);
+		border-radius: 50%;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		font-weight: 800;
+        box-shadow: 0 0 10px var(--primary-glow);
+	}
+
+	.results-list {
+		display: flex;
+		flex-direction: column;
+		gap: 1.5rem;
+		text-align: left;
+		margin: 3rem 0;
+	}
+
+	.result-row .p-info {
+		display: flex;
+		justify-content: space-between;
+		margin-bottom: 0.5rem;
+		font-weight: 600;
+        font-family: var(--font-mono);
+        color: var(--text-muted);
+        text-transform: uppercase;
+        font-size: 0.75rem;
+	}
+
+	.progress-bar {
+		height: 4px;
+		background: rgba(255, 255, 255, 0.05);
+		border-radius: 2px;
+		overflow: hidden;
+	}
+
+	.p-fill {
+		height: 100%;
+		background: var(--primary);
+		transition: width 0.5s ease-out;
+        box-shadow: 0 0 10px var(--primary-glow);
+	}
+
+	.reveal-section {
+		margin-top: 3rem;
+		padding-top: 3rem;
+		border-top: 1px solid var(--glass-border);
+	}
+
+    .hud-label {
+        font-family: var(--font-mono);
+        font-size: 0.65rem;
+        color: var(--primary);
+        letter-spacing: 0.3em;
+        margin-bottom: 0.75rem;
+    }
+
+	.impostor-name {
+		color: var(--accent);
+		font-size: 3rem;
+		text-shadow: 0 0 20px var(--accent-glow);
+        margin-bottom: 2rem;
+	}
+
+	.char-name {
+		color: var(--primary);
+		font-size: 1.8rem;
+        text-shadow: 0 0 15px var(--primary-glow);
+	}
+
+	.btn {
+		width: 100%;
+	}
+</style>
